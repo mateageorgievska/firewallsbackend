@@ -1,10 +1,8 @@
 ﻿using Firewall.Services;
-using HetznerCloudApi.Object.Firewall;
-using lkcode.hetznercloudapi.Objects.Image.Universal;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Models;
 using System.Net.Http.Json;
-using System.Reflection.Emit;
 using System.Text.Json;
 
 
@@ -15,6 +13,7 @@ namespace Firewall.Repositories
         private readonly HttpClient _httpClient;
         private readonly HetznerTokens _tokens;
         private readonly IConfiguration _configuration;
+        private readonly ILogger<FirewallsRepository> _logger;
 
         private void SetAuthorizationHeader(string token)
         {
@@ -25,11 +24,12 @@ namespace Firewall.Repositories
                 new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
         }
 
-        public FirewallsRepository(HttpClient httpClient, HetznerTokens tokens, IConfiguration configuration)
+        public FirewallsRepository(HttpClient httpClient, HetznerTokens tokens, IConfiguration configuration, ILogger<FirewallsRepository> logger)
         {
             _httpClient = httpClient;
             _tokens = tokens;
             _configuration = configuration;
+            _logger = logger;
         }
 
         private string NormalizeEnv(string label)
@@ -43,112 +43,172 @@ namespace Firewall.Repositories
         private string ResolveToken(string project, string label)
         {
             if (string.IsNullOrWhiteSpace(project))
+            {
+                _logger.LogError("Project was null or empty when resolving token");
                 throw new Exception("Project is required");
+            }
 
             var env = NormalizeEnv(label);
             var key = $"{project.ToUpper()}_{env}";
 
             if (!_tokens.Tokens.TryGetValue(key, out var token))
+            {
+                _logger.LogError($"No Hetzner token configured for key {key} (project {project}, env {env})");
                 throw new Exception($"No token configured for project '{project}' environment '{env}'");
+            }
 
             return token;
         }
 
         public async Task<IEnumerable<FirewallDto>> GetAllFirewallsAsync(string label, string project)
-
         {
-            var token = ResolveToken(project, label);
-
-            SetAuthorizationHeader(token);
-
-            var response = await _httpClient.GetAsync("firewalls");
-
-            if (!response.IsSuccessStatusCode)
+            try
             {
-                var error = await response.Content.ReadAsStringAsync();
-                throw new Exception($"Hetzner API returned error {response.StatusCode}: {error}");
+                var token = ResolveToken(project, label);
+
+                SetAuthorizationHeader(token);
+
+                var response = await _httpClient.GetAsync("firewalls");
+
+                if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized || response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                {
+                    var error = await response.Content.ReadAsStringAsync();
+                    _logger.LogError($"Hetzner API rejected the token for project {project}, environment {label}, status {response.StatusCode}. Error: {error}");
+                    throw new Exception($"Token misconfigured for {project}/{label}.");
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    var error = await response.Content.ReadAsStringAsync();
+                    _logger.LogError($"Hetzner API returned {response.StatusCode} while fetching firewalls for project {project}: {error}");
+                    throw new Exception($"Hetzner API returned error {response.StatusCode}: {error}");
+                }
+
+
+                var json = await response.Content.ReadAsStringAsync();
+
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+
+                var firewallsJson = root.GetProperty("firewalls");
+
+                var firewalls = JsonSerializer.Deserialize<List<FirewallDto>>(firewallsJson.GetRawText());
+
+                return firewalls;
             }
-
-
-            var json = await response.Content.ReadAsStringAsync();
-
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-
-            var firewallsJson = root.GetProperty("firewalls");
-
-            var firewalls = JsonSerializer.Deserialize<List<FirewallDto>>(firewallsJson.GetRawText());
-
-            return firewalls;
+            catch (HttpRequestException ex)
+            {
+                _logger.LogError(ex, $"HTTP request failed while fetching firewalls for project {project}");
+                throw;
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogError(ex, $"Failed to parse Hetzner response while fetching firewalls for project {project}");
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, $"Unexpected error occurred while fetching firewalls for project {project}");
+                throw;
+            }
         }
 
         public async Task<FirewallDto> GetFirewallByIdAsync(long firewallId, string label, string project)
         {
-            var token = ResolveToken(project, label);
-
-            SetAuthorizationHeader(token);
-
-            var response = await _httpClient.GetAsync($"firewalls/{firewallId}");
-
-            if (!response.IsSuccessStatusCode)
+            try
             {
-                var error = await response.Content.ReadAsStringAsync();
-                throw new Exception($"Hetzner API error {response.StatusCode}: {error}");
-            }
+                var token = ResolveToken(project, label);
 
-            var json = await response.Content.ReadAsStringAsync();
+                SetAuthorizationHeader(token);
 
-            using var doc = JsonDocument.Parse(json);
-            var firewallJson = doc.RootElement.GetProperty("firewall");
+                var response = await _httpClient.GetAsync($"firewalls/{firewallId}");
 
-            var firewall = JsonSerializer.Deserialize<FirewallDto>(
-                firewallJson.GetRawText(),
-                new JsonSerializerOptions
+                if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized || response.StatusCode == System.Net.HttpStatusCode.Forbidden)
                 {
-                    PropertyNameCaseInsensitive = true
-                });
+                    var error = await response.Content.ReadAsStringAsync();
+                    _logger.LogError($"Hetzner API rejected the token for project {project}, environment {label}, status {response.StatusCode}. Error: {error}");
+                    throw new Exception($"Token misconfigured for {project}/{label}.");
+                }
 
-            return firewall;
+                if (!response.IsSuccessStatusCode)
+                {
+                    var error = await response.Content.ReadAsStringAsync();
+                    _logger.LogError($"Hetzner API returned {response.StatusCode} while fetching firewall {firewallId}: {error}");
+                    throw new Exception($"Hetzner API error {response.StatusCode}: {error}");
+                }
+
+                var json = await response.Content.ReadAsStringAsync();
+
+                using var doc = JsonDocument.Parse(json);
+                var firewallJson = doc.RootElement.GetProperty("firewall");
+
+                var firewall = JsonSerializer.Deserialize<FirewallDto>(
+                    firewallJson.GetRawText(),
+                    new JsonSerializerOptions
+                    {
+                        PropertyNameCaseInsensitive = true
+                    });
+
+                return firewall;
+            }
+            catch (HttpRequestException ex)
+            {
+                _logger.LogError(ex, $"HTTP request failed while fetching firewall {firewallId} for project {project}");
+                throw;
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogError(ex, $"Failed to parse Hetzner response while fetching firewall {firewallId} for project {project}");
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, $"Unexpected error occurred while fetching firewall {firewallId} for project {project}");
+                throw;
+            }
 
         }
 
         public async Task SetFirewallRulesAsync(FirewallRuleRequest req)
         {
-            var firewall = await GetFirewallByIdAsync(req.firewallId, req.labelSelector, req.project);
-            var labelSelector = NormalizeEnv(req.labelSelector);
-
-            var appliedTo = firewall.applied_to?
-               .FirstOrDefault(a => a.type == "label_selector" &&
-                             a.label_selector?.selector?.ToUpper() == labelSelector);
-
-            if (appliedTo == null)
+            try
             {
-                throw new Exception($"Label selector {labelSelector} not found for firewall {firewall.name}");
-            }
-            var token = ResolveToken(req.project, req.labelSelector);
+                var firewall = await GetFirewallByIdAsync(req.firewallId, req.labelSelector, req.project);
+                var labelSelector = NormalizeEnv(req.labelSelector);
 
-            SetAuthorizationHeader(token);
+                var appliedTo = firewall.applied_to?
+                   .FirstOrDefault(a => a.type == "label_selector" &&
+                                 a.label_selector?.selector?.ToUpper() == labelSelector);
 
-            var existingRules = firewall?.rules ?? new List<HetznerRule>();
-
-            var normalizedRules = existingRules
-                .Where(rule => rule.source_ips != null && rule.source_ips.Any())
-                .ToList();
-
-            normalizedRules.Add(new HetznerRule
-            {
-                direction = "in",
-                protocol = "tcp",
-                port = req.port,
-                description = $"Access for user {req.user}",
-                source_ips = new List<string> { $"{req.publicIp}/32" }
-            });
-
-            var payload = new
-            {
-                rules = normalizedRules,
-                applied_to = new[]
+                if (appliedTo == null)
                 {
+                    _logger.LogError($"Label selector {labelSelector} not found for firewall {firewall.id} ({firewall.name})");
+                    throw new Exception($"Label selector {labelSelector} not found for firewall {firewall.name}");
+                }
+                var token = ResolveToken(req.project, req.labelSelector);
+
+                SetAuthorizationHeader(token);
+
+                var existingRules = firewall?.rules ?? new List<HetznerRule>();
+
+                var normalizedRules = existingRules
+                    .Where(rule => rule.source_ips != null && rule.source_ips.Any())
+                    .ToList();
+
+                normalizedRules.Add(new HetznerRule
+                {
+                    direction = "in",
+                    protocol = "tcp",
+                    port = req.port,
+                    description = $"Access for user {req.user}",
+                    source_ips = new List<string> { $"{req.publicIp}/32" }
+                });
+
+                var payload = new
+                {
+                    rules = normalizedRules,
+                    applied_to = new[]
+                    {
                    new
                    {
                        type = "label_selector",
@@ -159,65 +219,101 @@ namespace Firewall.Repositories
                        applied_to_resources = appliedTo.applied_to_resources
                    }
                 }
-            };
+                };
 
-            var response = await _httpClient.PostAsJsonAsync(
-                $"firewalls/{req.firewallId}/actions/set_rules",
-                payload
-            );
+                var response = await _httpClient.PostAsJsonAsync(
+                    $"firewalls/{req.firewallId}/actions/set_rules",
+                    payload
+                );
+                if (!response.IsSuccessStatusCode)
+                {
+                    var error = await response.Content.ReadAsStringAsync();
+                    _logger.LogError($"Hetzner API returned {response.StatusCode} while setting rules on firewall {req.firewallId} for user {req.user}: {error}");
+                    throw new Exception($"Hetzner API error ({(int)response.StatusCode}): {error}");
+                }
+            }
+            catch (HttpRequestException ex)
+            {
+                _logger.LogError(ex, $"HTTP request failed while setting rules on firewall {req.firewallId}");
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, $"Unexpected error occurred while setting rules on firewall {req.firewallId} for user {req.user}");
+                throw;
+            }
         }
 
         public async Task RemoveFirewallRuleAsync(long firewallId, string publicIp, string labelSelector, string project)
         {
-            var firewall = await GetFirewallByIdAsync(firewallId, labelSelector, project);
-            var normalizedLabel = NormalizeEnv(labelSelector);
-
-            var appliedTo = firewall.applied_to?
-                .FirstOrDefault(a => a.type == "label_selector" &&
-                              a.label_selector?.selector?.ToUpper() == normalizedLabel);
-
-            if (appliedTo == null)
+            try
             {
-                throw new Exception($"Label selector {normalizedLabel} not found for firewall {firewall.name}");
-            }
+                var firewall = await GetFirewallByIdAsync(firewallId, labelSelector, project);
+                var normalizedLabel = NormalizeEnv(labelSelector);
 
-            var token = ResolveToken(project, labelSelector);
+                var appliedTo = firewall.applied_to?
+                    .FirstOrDefault(a => a.type == "label_selector" &&
+                                  a.label_selector?.selector?.ToUpper() == normalizedLabel);
 
-            SetAuthorizationHeader(token);
-
-            var updatedRules = (firewall.rules ?? new List<HetznerRule>())
-                .Where(r => r.source_ips == null || !r.source_ips.Contains($"{publicIp}/32"))
-                .ToList();
-
-            var payload = new
-            {
-                rules = updatedRules,
-                applied_to = new[]
+                if (appliedTo == null)
                 {
-            new
-            {
-                type = "label_selector",
-                label_selector = new
+                    _logger.LogError($"Label selector {normalizedLabel} not found for firewall {firewall.id} ({firewall.name})");
+                    throw new Exception($"Label selector {normalizedLabel} not found for firewall {firewall.name}");
+                }
+
+                var token = ResolveToken(project, labelSelector);
+                SetAuthorizationHeader(token);
+
+                var updatedRules = (firewall.rules ?? new List<HetznerRule>())
+                   .Where(r => r.source_ips == null || !r.source_ips.Contains($"{publicIp}/32"))
+                   .ToList();
+
+                if (updatedRules.Count == (firewall.rules?.Count ?? 0))
                 {
-                    selector = normalizedLabel
-                },
-                applied_to_resources = appliedTo.applied_to_resources
+                    _logger.LogWarning($"No matching rule found for ip {publicIp} on firewall {firewallId}; nothing to remove");
+                }
+                var payload = new
+                {
+                    rules = updatedRules,
+                    applied_to = new[]
+                    {
+                new
+                {
+                    type = "label_selector",
+                    label_selector = new
+                    {
+                        selector = normalizedLabel
+                    },
+                    applied_to_resources = appliedTo.applied_to_resources
+                }
             }
-        }
-            };
+                };
 
-            var response = await _httpClient.PostAsJsonAsync(
-                $"firewalls/{firewallId}/actions/set_rules",
-                payload
-            );
+                var response = await _httpClient.PostAsJsonAsync(
+                    $"firewalls/{firewallId}/actions/set_rules",
+                    payload
+                );
 
-            var body = await response.Content.ReadAsStringAsync();
+                var body = await response.Content.ReadAsStringAsync();
 
-            if (!response.IsSuccessStatusCode)
+                if (!response.IsSuccessStatusCode)
+                {
+                    _logger.LogError($"Hetzner API returned {response.StatusCode} while removing rule for ip {publicIp} on firewall {firewallId}: {body}");
+                    throw new Exception($"Hetzner API error ({(int)response.StatusCode}): {body}");
+                }
+
+                _logger.LogInformation($"Successfully removed rule for ip {publicIp} on firewall {firewallId}");
+            }
+            catch (HttpRequestException ex)
             {
-                throw new Exception($"Hetzner API error ({(int)response.StatusCode}): {body}");
+                _logger.LogError(ex, $"HTTP request failed while removing rule for ip {publicIp} on firewall {firewallId}");
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, $"Unexpected error occurred while removing rule for ip {publicIp} on firewall {firewallId}");
+                throw;
             }
         }
     }
-
 }
