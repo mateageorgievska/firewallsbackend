@@ -15,6 +15,7 @@ namespace Firewall.Controllers
             _repository = repository;
             _logger = logger;
         }
+
         [HttpGet]
         public async Task<IActionResult> List(string label, string project)
         {
@@ -39,8 +40,8 @@ namespace Firewall.Controllers
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to get firewall with ID {id}", id);
-                return StatusCode(500, "Error fetching firewall with ID {id}");
+                _logger.LogError(ex, $"Failed to get firewall with ID {id}");
+                return StatusCode(500, $"Error fetching firewall with ID {id}");
             }
         }
         [HttpPost("firewallRules")]
