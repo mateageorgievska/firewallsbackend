@@ -1,0 +1,6 @@
+.env
+.vs/
+nuget.config
+bin/
+obj/
+appsettings.Development.json

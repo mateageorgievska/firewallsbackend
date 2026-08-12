@@ -1,0 +1,59 @@
+{
+  "profiles": {
+    "https": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "swagger",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "dotnetRunMessages": true,
+      "applicationUrl": "http://localhost:5000"
+    },
+    "IIS Express": {
+      "commandName": "IISExpress",
+      "launchBrowser": true,
+      "launchUrl": "swagger",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    },
+    "Container (Dockerfile)": {
+      "commandName": "Docker",
+      "launchBrowser": true,
+      "launchUrl": "{Scheme}://{ServiceHost}:{ServicePort}/swagger",
+      "environmentVariables": {
+        "ASPNETCORE_HTTPS_PORTS": "8081",
+        "ASPNETCORE_HTTP_PORTS": "8080"
+      },
+      "publishAllPorts": true,
+      "useSSL": true
+    },
+    "Profile 1": {
+      "commandName": "Executable"
+    }
+  },
+  "$schema": "http://json.schemastore.org/launchsettings.json",
+  "Dapr": {
+    "commandName": "Executable",
+    "executablePath": "dapr.exe",
+    "commandLineArgs": "run --app-id firewall-app --resources-path C:\\Users\\MateaGeorgievska\\source\\repos\\cbs-components\\cbs-components  --app-port 5000 --app-protocol http --dapr-http-port 33108 --dapr-grpc-port 5013 -- dotnet run --project .",
+    "workingDirectory": "$(ProjectDir)",
+    "environmentVariables": {
+      "ASPNETCORE_ENVIRONMENT": "Development",
+      "Authentication__JWTSecret": "jwt-password-should-be-bloody-long-suckeers",
+      "ConnectionStrings__PCESMongoConnection": "mongodb://pcesadmin:4kTtH2ddXfN2sFmXE6sowOLukxiaJhN8n@138.199.198.21:20777/",
+      "EncryptSecret": "P@ssword-password"
+    },
+    "nativeDebugging": true,
+    "sqlDebugging": true
+  },
+  "iisSettings": {
+    "windowsAuthentication": false,
+    "anonymousAuthentication": true,
+    "iisExpress": {
+      "applicationUrl": "http://localhost:28569",
+      "sslPort": 44349
+    }
+  }
+}
