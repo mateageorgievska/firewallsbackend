@@ -195,15 +195,24 @@ namespace Firewall.Repositories
                     .Where(rule => rule.source_ips != null && rule.source_ips.Any())
                     .ToList();
 
+                var newSourceIp = $"{req.publicIp}/32";
+                var newDescription = $"Access for user {req.user}";
+
+                normalizedRules = normalizedRules
+                    .Where(rule =>
+                        !(rule.source_ips != null &&
+                          rule.source_ips.Contains(newSourceIp) &&
+                          string.Equals(rule.port, req.port, StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+
                 normalizedRules.Add(new HetznerRule
                 {
                     direction = "in",
                     protocol = "tcp",
                     port = req.port,
-                    description = $"Access for user {req.user}",
-                    source_ips = new List<string> { $"{req.publicIp}/32" }
+                    description = newDescription,
+                    source_ips = new List<string> { newSourceIp }
                 });
-
                 var payload = new
                 {
                     rules = normalizedRules,

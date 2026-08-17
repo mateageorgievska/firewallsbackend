@@ -39,15 +39,9 @@ namespace Firewall.Repositories
 
         public async Task<FirewallRequestDto> GetByIdAsync(string id)
         {
-            if (!ObjectId.TryParse(id, out var oid))
-            {
-                _logger.LogWarning($"Invalid ObjectId format supplied: {id}");
-                return null;
-            }
-
             try
             {
-                var filter = Builders<FirewallRequestDto>.Filter.Eq(r => r._id, oid);
+                var filter = Builders<FirewallRequestDto>.Filter.Eq(r => r.RequestId, id);
                 var result = await _collection.Find(filter).FirstOrDefaultAsync();
 
                 if (result == null)
