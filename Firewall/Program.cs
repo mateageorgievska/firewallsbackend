@@ -1,8 +1,6 @@
-using Firewall.Clients;
 using Firewall.Repositories;
 using Firewall.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.Identity.Web;
 using Microsoft.IdentityModel.Tokens;
 using Models;
 using Models.Interfaces;
@@ -61,15 +59,8 @@ builder.Services.AddSingleton<IApproverRepository, ApproverRepository>();
 
 
 // email
-builder.Services
-    .AddOptions<EmailOptions>()
-    .Bind(builder.Configuration.GetSection("Email"))
-    .Validate(o => !string.IsNullOrWhiteSpace(o.ApiKey), "Email:ApiKey is required")
-    .Validate(o => !string.IsNullOrWhiteSpace(o.SenderEmail), "Email:SenderEmail is required")
-    .Validate(o => !string.IsNullOrWhiteSpace(o.BaseUrl), "Email:BaseUrl is required")
-    .ValidateOnStart();
+builder.Services.AddScoped<IEmailService, EmailClient>();
 
-builder.Services.AddHttpClient<IEmailService, EmailClient>();
 builder.Services.AddHttpClient("BpmnService", c =>
 {
     c.BaseAddress = new Uri(builder.Configuration["BpmnService:BaseUrl"]!);

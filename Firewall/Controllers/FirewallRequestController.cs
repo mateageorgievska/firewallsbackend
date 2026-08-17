@@ -275,7 +275,7 @@ namespace Firewall.Controllers
                     {
                         var emailRequest = new EmailRequestDto
                         {
-                            Sender = new ParticipantDto { Email = _configuration["Email:SenderEmail"], Name = _configuration["Email:SenderName"] },
+                            Sender = new ParticipantDto { Email = _configuration["Mail:Sender"] },
                             To = new List<ParticipantDto> { new ParticipantDto { Email = approver.Email, Name = approver.Name } },
                             Subject = subject,
                             TextContent = body
