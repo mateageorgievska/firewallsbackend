@@ -1,9 +1,11 @@
+using Firewall.Clients;
 using Firewall.Repositories;
 using Firewall.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Identity.Web;
 using Microsoft.IdentityModel.Tokens;
 using Models;
+using Models.Interfaces;
 using Persistence;
 
 DotNetEnv.Env.Load(); 
@@ -49,14 +51,29 @@ builder.Services.AddCors(options =>
 builder.Services.AddHttpClient<IFirewallsRepository, FirewallsRepository>(client =>
 {
     client.BaseAddress = new Uri("https://api.hetzner.cloud/v1/");
-    //client.DefaultRequestHeaders.Authorization =
-    //    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiToken);
+
 });
 
 // repos
 builder.Services.AddScoped<IFirewallRequestRepository, FirewallRequestRepository>();
 builder.Services.AddSingleton<IUserRepository, UserRepository>();
+builder.Services.AddSingleton<IApproverRepository, ApproverRepository>();
 
+
+// email
+builder.Services
+    .AddOptions<EmailOptions>()
+    .Bind(builder.Configuration.GetSection("Email"))
+    .Validate(o => !string.IsNullOrWhiteSpace(o.ApiKey), "Email:ApiKey is required")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.SenderEmail), "Email:SenderEmail is required")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.BaseUrl), "Email:BaseUrl is required")
+    .ValidateOnStart();
+
+builder.Services.AddHttpClient<IEmailService, EmailClient>();
+builder.Services.AddHttpClient("BpmnService", c =>
+{
+    c.BaseAddress = new Uri(builder.Configuration["BpmnService:BaseUrl"]!);
+});
 // azure ad
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>

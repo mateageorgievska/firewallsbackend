@@ -1,9 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using MongoDB.Driver;
+﻿using MongoDB.Driver;
 using Models;
 
 namespace Persistence
@@ -21,5 +16,7 @@ namespace Persistence
         public IMongoCollection<FirewallRequestDto> FirewallRequests =>
             _database.GetCollection<FirewallRequestDto>("FirewallRequests");
         public IMongoCollection<UserDto> Users => _database.GetCollection<UserDto>("users");
+
+        public IMongoCollection<Approver> Approvers => _database.GetCollection<Approver>("Approvers");
     }
 }

@@ -24,5 +24,7 @@ namespace Models
         public string? LabelSelector { get; set; }
         public string? Project { get; set; }
         public string? InstanceId { get; set; } = string.Empty;
+        public bool? IsApproverForCurrentUser { get; set; }
+
     }
 }
